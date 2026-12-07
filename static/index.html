@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exit Check — can you actually sell it?</title>
+<style>
+  :root { --bg:#0e1015; --card:#171a21; --line:#262a33; --text:#e7e9ee; --muted:#8b90a0;
+          --safe:#3fb950; --caution:#d29922; --risky:#f0883e; --trapped:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:760px; margin:0 auto; padding:40px 20px; }
+  h1 { margin:0 0 4px; font-size:28px; }
+  .sub { color:var(--muted); margin:0 0 28px; }
+  form { display:flex; gap:10px; flex-wrap:wrap; }
+  input { background:var(--card); border:1px solid var(--line); color:var(--text); border-radius:8px; padding:12px; font-size:15px; }
+  #token { flex:1 1 360px; font-family:ui-monospace,monospace; }
+  #usd { width:140px; }
+  button { background:#2f81f7; color:#fff; border:0; border-radius:8px; padding:12px 20px; font-size:15px; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:wait; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-top:20px; }
+  .verdict { font-size:30px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:14px; margin-top:16px; }
+  .k { color:var(--muted); font-size:13px; } .v { font-size:20px; font-weight:600; font-variant-numeric:tabular-nums; }
+  table { width:100%; border-collapse:collapse; font-size:14px; margin-top:8px; }
+  td,th { padding:8px 6px; border-bottom:1px solid var(--line); text-align:left; } th { color:var(--muted); font-weight:500; }
+  td.n { text-align:right; font-variant-numeric:tabular-nums; }
+  .note { color:var(--muted); font-size:13px; margin-top:14px; }
+  .err { color:var(--trapped); }
+  footer { color:var(--muted); font-size:13px; margin-top:32px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Exit Check</h1>
+  <p class="sub">The chart says your bag is worth $X. How much of that can you actually sell?</p>
+  <form id="f">
+    <input id="token" placeholder="Solana token mint address" required autocomplete="off">
+    <input id="usd" type="number" min="1" step="any" value="1000" title="Position size in USD">
+    <button id="go">Check exit</button>
+  </form>
+  <div id="out"></div>
+  <footer>Liquidity data from the CoinGecko API. Not financial advice.</footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const fmt = v => v == null ? "—" : v >= 1e9 ? "$" + (v/1e9).toFixed(2) + "B" : v >= 1e6 ? "$" + (v/1e6).toFixed(2) + "M"
+  : v >= 1e3 ? "$" + (v/1e3).toFixed(1) + "k" : "$" + v.toFixed(2);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+$("f").addEventListener("submit", async e => {
+  e.preventDefault();
+  const token = $("token").value.trim(), usd = $("usd").value;
+  $("go").disabled = true; $("out").innerHTML = '<div class="card">Checking pools…</div>';
+  try {
+    const r = await fetch(`/api/check?token=${encodeURIComponent(token)}&usd=${encodeURIComponent(usd)}`);
+    if (!r.ok) throw new Error(await r.text());
+    render(await r.json());
+  } catch (err) {
+    $("out").innerHTML = `<div class="card err">${esc(err.message)}</div>`;
+  } finally { $("go").disabled = false; }
+});
+
+function render(r) {
+  const color = `var(--${r.verdict})`;
+  const rows = r.pools.slice(0, 8).map(p =>
+    `<tr><td>${esc(p.name)}</td><td>${esc(p.dex)}</td><td class="n">${fmt(p.reserve_usd)}</td><td class="n">${fmt(p.volume_24h_usd)}</td></tr>`).join("");
+  $("out").innerHTML = `
+  <div class="card">
+    <div class="k">${esc(r.token.name)} (${esc(r.token.symbol)}) · selling ${fmt(r.position_usd)}</div>
+    <div class="verdict" style="color:${color}">${esc(r.verdict)}</div>
+    <div>${esc(r.verdict_text)}</div>
+    <div class="grid">
+      <div><div class="k">You'd receive</div><div class="v">${fmt(r.receive_usd)}</div></div>
+      <div><div class="k">Lost to slippage</div><div class="v" style="color:${color}">${r.loss_pct.toFixed(2)}%</div></div>
+      <div><div class="k">Total liquidity</div><div class="v">${fmt(r.total_liquidity_usd)}</div></div>
+      <div><div class="k">Market value per $1 liquidity</div><div class="v">${r.value_to_liquidity ? r.value_to_liquidity.toFixed(1) + "×" : "—"}</div></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="k">Biggest sell before you lose…</div>
+    <div class="grid">
+      <div><div class="k">1%</div><div class="v">${fmt(r.max_sell_1pct_usd)}</div></div>
+      <div><div class="k">5%</div><div class="v">${fmt(r.max_sell_5pct_usd)}</div></div>
+      <div><div class="k">10%</div><div class="v">${fmt(r.max_sell_10pct_usd)}</div></div>
+    </div>
+    ${r.estimate_only ? '<div class="note">Some pools use concentrated liquidity, so these figures are estimates.</div>' : ''}
+  </div>
+  <div class="card">
+    <div class="k">Pools (${r.pools.length})</div>
+    <table><tr><th>Pool</th><th>DEX</th><th style="text-align:right">Liquidity</th><th style="text-align:right">24h volume</th></tr>${rows}</table>
+  </div>`;
+}
+</script>
+</body>
+</html>
