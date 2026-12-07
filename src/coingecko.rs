@@ -13,6 +13,9 @@ use serde_json::Value;
 
 use crate::depth::Pool;
 
+const POOLS_PER_PAGE: usize = 20;
+const MAX_POOL_PAGES: usize = 10;
+
 pub struct Client {
     http: reqwest::Client,
     base: &'static str,
@@ -84,19 +87,27 @@ impl Client {
         })
     }
 
-    /// All pools for the token (first page: the API sorts by liquidity, so
-    /// the top 20 hold nearly all the depth that matters).
+    /// Pools for the token. The API returns 20 per page and does not sort
+    /// strictly by liquidity, so read pages until one comes back short.
+    /// Capped at `MAX_POOL_PAGES` to bound API usage.
     pub async fn pools(&self, address: &str) -> Result<Vec<Pool>> {
-        let v = self
-            .get(&format!(
-                "/onchain/networks/solana/tokens/{address}/pools?page=1"
-            ))
-            .await?;
-        let list = v
-            .get("data")
-            .and_then(Value::as_array)
-            .ok_or_else(|| anyhow!("unexpected pools response"))?;
-        Ok(list.iter().filter_map(parse_pool).collect())
+        let mut out = Vec::new();
+        for page in 1..=MAX_POOL_PAGES {
+            let v = self
+                .get(&format!(
+                    "/onchain/networks/solana/tokens/{address}/pools?page={page}"
+                ))
+                .await?;
+            let list = v
+                .get("data")
+                .and_then(Value::as_array)
+                .ok_or_else(|| anyhow!("unexpected pools response"))?;
+            out.extend(list.iter().filter_map(parse_pool));
+            if list.len() < POOLS_PER_PAGE {
+                break;
+            }
+        }
+        Ok(out)
     }
 }
 

@@ -58,12 +58,19 @@ struct Report {
     /// sit on each dollar you could actually exit into.
     value_to_liquidity: Option<f64>,
     estimate_only: bool,
+    /// Reserve sitting in pools with no trades in 24h; excluded from the maths.
+    ghost_liquidity_usd: f64,
     pools: Vec<Pool>,
 }
 
 async fn build_report(client: &Client, token: &str, usd: f64) -> Result<Report> {
     let (info, mut pools) = tokio::try_join!(client.token(token), client.pools(token))?;
-    pools.retain(|p| p.reserve_usd >= depth::MIN_POOL_RESERVE_USD);
+    let ghost_liquidity_usd: f64 = pools
+        .iter()
+        .filter(|p| p.reserve_usd >= depth::MIN_POOL_RESERVE_USD && !depth::is_live(p))
+        .map(|p| p.reserve_usd)
+        .sum();
+    pools.retain(depth::is_live);
     pools.sort_by(|a, b| b.reserve_usd.total_cmp(&a.reserve_usd));
 
     let loss = depth::sell_loss(&pools, usd);
@@ -86,6 +93,7 @@ async fn build_report(client: &Client, token: &str, usd: f64) -> Result<Report> 
         total_liquidity_usd: total,
         value_to_liquidity: value.filter(|_| total > 0.0).map(|v| v / total),
         estimate_only,
+        ghost_liquidity_usd,
         token: info,
         pools,
     })
@@ -142,7 +150,10 @@ async fn main() -> Result<()> {
             println!("Verdict: {:?}. {}", r.verdict, r.verdict_text);
             println!("Max sell at 1% / 5% / 10% loss: {} / {} / {}",
                 money(r.max_sell_1pct_usd), money(r.max_sell_5pct_usd), money(r.max_sell_10pct_usd));
-            println!("Liquidity across {} pools: {}", r.pools.len(), money(r.total_liquidity_usd));
+            println!("Live liquidity across {} pools: {}", r.pools.len(), money(r.total_liquidity_usd));
+            if r.ghost_liquidity_usd > 0.0 {
+                println!("Ignored ghost liquidity (no trades in 24h): {}", money(r.ghost_liquidity_usd));
+            }
             if let Some(x) = r.value_to_liquidity {
                 println!("Market value per $1 of liquidity: {x:.1}x");
             }

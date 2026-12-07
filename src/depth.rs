@@ -20,6 +20,13 @@ use serde::Serialize;
 /// are usually stale.
 pub const MIN_POOL_RESERVE_USD: f64 = 100.0;
 
+/// A pool counts only if it traded in the last 24h. Dead pools keep a stale
+/// price, so their USD reserve can be wildly wrong ("ghost liquidity"): one
+/// dead BONK pool reported $25M with zero volume. Nobody can sell into it.
+pub fn is_live(p: &Pool) -> bool {
+    p.reserve_usd >= MIN_POOL_RESERVE_USD && p.volume_24h_usd > 0.0
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Pool {
     pub name: String,
@@ -40,7 +47,7 @@ impl Pool {
 pub fn total_token_side_usd(pools: &[Pool]) -> f64 {
     pools
         .iter()
-        .filter(|p| p.reserve_usd >= MIN_POOL_RESERVE_USD)
+        .filter(|p| is_live(p))
         .map(Pool::token_side_usd)
         .sum()
 }
@@ -107,7 +114,7 @@ mod tests {
             address: "x".into(),
             dex: "raydium".into(),
             reserve_usd: reserve,
-            volume_24h_usd: 0.0,
+            volume_24h_usd: 1.0,
         }
     }
 
@@ -145,6 +152,14 @@ mod tests {
         assert_eq!(max_sell_usd(&p, 0.05), 0.0);
         assert_eq!(sell_loss(&p, 10.0), 1.0);
         assert_eq!(Verdict::from_loss(sell_loss(&p, 10.0)), Verdict::Trapped);
+    }
+
+    #[test]
+    fn ghost_pools_are_ignored() {
+        let mut ghost = pool(25_000_000.0);
+        ghost.volume_24h_usd = 0.0;
+        let p = [pool(20_000.0), ghost];
+        assert!(close(sell_loss(&p, 1_000.0), 1.0 / 11.0));
     }
 
     #[test]

@@ -73,7 +73,7 @@ function render(r) {
     <div class="grid">
       <div><div class="k">You'd receive</div><div class="v">${fmt(r.receive_usd)}</div></div>
       <div><div class="k">Lost to slippage</div><div class="v" style="color:${color}">${r.loss_pct.toFixed(2)}%</div></div>
-      <div><div class="k">Total liquidity</div><div class="v">${fmt(r.total_liquidity_usd)}</div></div>
+      <div><div class="k">Live liquidity</div><div class="v">${fmt(r.total_liquidity_usd)}</div></div>
       <div><div class="k">Market value per $1 liquidity</div><div class="v">${r.value_to_liquidity ? r.value_to_liquidity.toFixed(1) + "×" : "—"}</div></div>
     </div>
   </div>
@@ -84,6 +84,7 @@ function render(r) {
       <div><div class="k">5%</div><div class="v">${fmt(r.max_sell_5pct_usd)}</div></div>
       <div><div class="k">10%</div><div class="v">${fmt(r.max_sell_10pct_usd)}</div></div>
     </div>
+    ${r.ghost_liquidity_usd > 0 ? `<div class="note">Ignored ${fmt(r.ghost_liquidity_usd)} of ghost liquidity: pools with no trades in 24h whose stated value can't be sold into.</div>` : ''}
     ${r.estimate_only ? '<div class="note">Some pools use concentrated liquidity, so these figures are estimates.</div>' : ''}
   </div>
   <div class="card">
