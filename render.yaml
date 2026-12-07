@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: exit-check
+    runtime: docker
+    plan: free
+    healthCheckPath: /
+    envVars:
+      - key: COINGECKO_API_KEY
+        sync: false   # entered by hand in the Render dashboard, never committed

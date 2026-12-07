@@ -37,7 +37,8 @@ enum Cmd {
     },
     /// Run the web app.
     Serve {
-        #[arg(long, default_value_t = 8080)]
+        /// Port to listen on. Hosting platforms set PORT; that wins if present.
+        #[arg(long, env = "PORT", default_value_t = 8080)]
         port: u16,
     },
 }
